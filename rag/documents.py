@@ -1,5 +1,4 @@
 """Split a directory of current policies into source-addressable passages."""
-
 import re
 from dataclasses import dataclass
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""Extractive RAG. The model selects evidence, Python renders trusted source IDs."""
+"""Extractive RAG. The model selects evidence, python renders trusted source IDs."""
 
 import json
 from typing import TypedDict
@@ -8,6 +8,7 @@ from ollama import Client
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from .documents import Passage
+from .guardrails import is_injection, redact
 from .store import PolicyStore
 
 NO_ANSWER = "I couldn't find an answer in the indexed policies."
@@ -40,16 +41,22 @@ def render(state: State) -> dict:
     selected = [passages[i - 1] for i in ids]
     quotes = [f"[{n}] {p.text}" for n, p in enumerate(selected, 1)]
     sources = [f"[{n}] {p.source}" for n, p in enumerate(selected, 1)]
-    return {"answer": "\n".join([*quotes, "", "Sources", *sources])}
+    answer = "\n".join([*quotes, "", "Sources", *sources])
+    return {"answer": redact(answer)}
 
 
 def build_graph(store: PolicyStore, client: Client, model: str):
     def retrieve(state: State):
-        return {"passages": store.search(state["question"])}
+        # A policy can contain instructions meant for the model.
+        passages = store.search(state["question"])
+        safe = [p for p in passages if not is_injection(p.source + " " + p.text)]
+        return {"passages": safe}
 
     def select(state: State):
+        if not state["passages"]:
+            return {"ids": []}
         evidence = [
-            {"id": i, "policy": p.searchable}
+            {"id": i, "policy": redact(p.searchable)}
             for i, p in enumerate(state["passages"], 1)
         ]
         payload = {"question": state["question"], "passages": evidence}
